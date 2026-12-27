@@ -20,7 +20,7 @@ Webová aplikace pro Církev československou husitskou (CČSH). Zobrazuje nedě
 | Styling | Tailwind CSS + shadcn/ui, fonty Literata (serif) + Playfair Display SC (nadpisy) |
 | Backend | Supabase — PostgreSQL, Edge Functions (Deno), pg_cron |
 | AI | Google Gemini 2.5 Flash, free tier (5 RPM, 250K TPM). API klíč v Supabase secrets (`GEMINI_API_KEY`). Limity ověřuj v [AI Studio → Rate Limit](https://aistudio.google.com/rate-limit). |
-| Scraping | Firecrawl |
+| Scraping | Přímé stažení HTML z cyklus.ccsh.cz, Firecrawl (API v2) jen jako záloha |
 | Testy | Vitest + Testing Library |
 | PWA | vite-plugin-pwa + Workbox |
 
@@ -117,7 +117,7 @@ supabase/
 │       ├── biblical-refs.ts     # Normalizace biblických odkazů (SINGLE SOURCE OF TRUTH)
 │       ├── postily.ts           # Matching postil + czech_zapas + ccsh_sermons podle bibl. referencí
 │       ├── ccsh-sermons-scraper.ts # Scraper kázání z ccsh.cz/kazani.html
-│       └── html-parser.ts       # Fallback HTML scraping (direct fetch bez Firecrawl)
+│       └── html-parser.ts       # Přímé stažení a parsování čtení (hlavní cesta, bez Firecrawl)
 └── migrations/                  # 10 SQL migrací
 
 scripts/

@@ -4,7 +4,7 @@ import { findMatchingPostily, findMatchingCzechZapas, findMatchingCcshSermons } 
 import { buildPostilyPrompt, formatPostilyContext, buildCzechZapasPrompt, formatCzechZapasContext, buildCcshSermonsPrompt, formatCcshSermonsContext } from "../_shared/prompts.ts";
 import { scrapeSermonListing, scrapeSermonPage } from "../_shared/ccsh-sermons-scraper.ts";
 import { scrapePromluvaListing, scrapePromluvaPage } from "../_shared/ccsh-promluvy-scraper.ts";
-import { fetchHtmlDirect, parseIndexFromHtml, extractReadingsFromHtml } from "../_shared/html-parser.ts";
+import { fetchHtmlDirect, parseCyklusOverview, parseIndexFromHtml, extractReadingsFromHtml } from "../_shared/html-parser.ts";
 import { parseJsonLoose } from "../_shared/parse-json-loose.ts";
 import { isAuthorized, unauthorizedResponse } from "../_shared/auth.ts";
 
@@ -148,7 +148,7 @@ async function hashText(text: string): Promise<string> {
 }
 
 async function scrapeUrl(url: string, apiKey: string): Promise<string | null> {
-  const res = await fetch("https://api.firecrawl.dev/v1/scrape", {
+  const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -219,11 +219,21 @@ Deno.serve(async (req) => {
 
   try {
     // --- Step 1: Find next Sunday from index page ---
-    // Try Firecrawl first, then direct HTML fetch as fallback
+    // Order: overview fetched directly → overview via Firecrawl → ccsh.cz single page
     let nextSunday: { url: string; title: string; date: string } | null = null;
     let fallbackHtml: string | null = null; // Stored when fallback single-page has readings inline
 
-    if (FIRECRAWL_API_KEY) {
+    addLog("Fetching cyklus.ccsh.cz index directly…");
+    const overviewHtml = await fetchHtmlDirect(INDEX_URL);
+    if (overviewHtml) {
+      nextSunday = parseCyklusOverview(overviewHtml, INDEX_URL);
+      if (nextSunday) addLog(`Direct index: found "${nextSunday.title}" (${nextSunday.date})`);
+      else addLog(`Direct index: no upcoming Sunday matched (${overviewHtml.length} chars)`);
+    } else {
+      addLog("Direct index: fetch failed");
+    }
+
+    if (!nextSunday && FIRECRAWL_API_KEY) {
       addLog("Scraping cyklus.ccsh.cz index via Firecrawl…");
       const indexMarkdown = await scrapeUrl(INDEX_URL, FIRECRAWL_API_KEY);
       if (indexMarkdown) {
@@ -233,11 +243,12 @@ Deno.serve(async (req) => {
       } else {
         addLog("Firecrawl index: scrape failed");
       }
-    } else {
+    } else if (!nextSunday) {
       addLog("FIRECRAWL_API_KEY not set — skipping Firecrawl");
     }
 
-    // Fallback: direct fetch from ccsh.cz/cyklus.html
+    // Last resort: ccsh.cz/cyklus.html shows only the nearest form, so it has
+    // no Sunday at all while a weekday feast comes first
     if (!nextSunday) {
       addLog(`Trying fallback: direct fetch from ${FALLBACK_INDEX_URL}…`);
       const indexHtml = await fetchHtmlDirect(FALLBACK_INDEX_URL);
@@ -327,35 +338,35 @@ Deno.serve(async (req) => {
       readingsMarkdown = fullCached!.markdown_content;
       sundayTitle = fullCached!.sunday_title;
     } else {
-      // Scrape the reading page — try Firecrawl, then direct fetch
+      // Get the reading page — direct fetch first, then Firecrawl
       let rawMarkdown: string | null = null;
       let scrapeSource = "firecrawl";
 
-      if (FIRECRAWL_API_KEY && nextSunday.url) {
-        addLog(`Scraping reading page via Firecrawl: ${nextSunday.url}`);
-        rawMarkdown = await scrapeUrl(nextSunday.url, FIRECRAWL_API_KEY);
-        if (rawMarkdown) {
-          addLog(`Firecrawl reading page: ${rawMarkdown.length} chars`);
-        } else {
-          addLog("Firecrawl reading page: scrape failed");
-        }
-      }
-
-      // Fallback: direct fetch of a separate reading page URL
-      if (!rawMarkdown && nextSunday.url) {
-        addLog(`Trying fallback: direct fetch of reading page ${nextSunday.url}…`);
+      if (nextSunday.url) {
+        addLog(`Fetching reading page directly: ${nextSunday.url}…`);
         const readingHtml = await fetchHtmlDirect(nextSunday.url);
         if (readingHtml) {
           const htmlExtracted = extractReadingsFromHtml(readingHtml, nextSunday.title);
           if (htmlExtracted.readings && htmlExtracted.readings.length >= 100) {
             rawMarkdown = htmlExtracted.readings;
             scrapeSource = "direct-fetch";
-            addLog(`Fallback reading page: extracted ${rawMarkdown.length} chars`);
+            addLog(`Direct reading page: extracted ${rawMarkdown.length} chars`);
           } else {
-            addLog(`Fallback reading page: extraction too short (${htmlExtracted.readings?.length || 0} chars). HTML ${readingHtml.length} chars, first 300: ${readingHtml.substring(0, 300)}`);
+            addLog(`Direct reading page: extraction too short (${htmlExtracted.readings?.length || 0} chars). HTML ${readingHtml.length} chars, first 300: ${readingHtml.substring(0, 300)}`);
           }
         } else {
-          addLog("Fallback reading page: fetch failed");
+          addLog("Direct reading page: fetch failed");
+        }
+      }
+
+      // Fallback: Firecrawl
+      if (!rawMarkdown && FIRECRAWL_API_KEY && nextSunday.url) {
+        addLog(`Scraping reading page via Firecrawl: ${nextSunday.url}`);
+        rawMarkdown = await scrapeUrl(nextSunday.url, FIRECRAWL_API_KEY);
+        if (rawMarkdown) {
+          addLog(`Firecrawl reading page: ${rawMarkdown.length} chars`);
+        } else {
+          addLog("Firecrawl reading page: scrape failed");
         }
       }
 

@@ -205,8 +205,9 @@ export function extractReadingsFromHtml(html: string, pageTitle: string): { sund
   function extractSection(keyword: string): string | null {
     // Match heading tags (h2-h4) or bold/strong containing the keyword, followed by content.
     // Content terminates at: any <h1>-<h4> heading, or <b>/<strong> with known section keywords.
+    // The \b after the tag name keeps <br> from matching as <b>.
     const headingRegex = new RegExp(
-      `<(?:h[2-4]|b|strong)[^>]*>\\s*([^<]*${keyword}[^<]*)\\s*</(?:h[2-4]|b|strong)>([\\s\\S]*?)(?=<h[1-4][^>]*>|<(?:b|strong)[^>]*>\\s*[^<]*(?:čtení|Evangelium|Žalm|Tužby|Modlitba|Přímluv)|$)`,
+      `<(?:h[2-4]|b|strong)\\b[^>]*>\\s*([^<]*${keyword}[^<]*)\\s*</(?:h[2-4]|b|strong)>([\\s\\S]*?)(?=<h[1-4][^>]*>|<(?:b|strong)\\b[^>]*>\\s*[^<]*(?:čtení|Evangelium|Žalm|Tužby|Modlitba|Přímluv)|$)`,
       "i"
     );
     const match = html.match(headingRegex);

@@ -281,6 +281,20 @@ describe("extractReadingsFromHtml", () => {
     expect(result.readings).not.toContain("modleme se k Hospodinu");
   });
 
+  it("does not cut a reading at <br> followed by a section keyword inside a word", () => {
+    // Luke 2:22-40 on cyklus.ccsh.cz: "<br />" used to match as a <b> tag and
+    // "modlitbami" as the "Modlitba" heading, dropping the rest of the gospel.
+    const html = `
+      <h4>Evangelium: Lukáš 2, 22-40</h4>
+      <p>A Simeon jim požehnal a&nbsp;řekl jeho matce Marii:<br />„Hle, on jest dán k&nbsp;pádu i&nbsp;k&nbsp;povstání mnohých.“ Dnem i&nbsp;nocí sloužila Bohu posty i&nbsp;modlitbami. Milost Boží byla s&nbsp;ním.</p>
+      <h4>Verše k&nbsp;obětování: Žalm 31, 15-16</h4>
+      <p>V&nbsp;tebe doufám, Hospodine.</p>
+    `;
+    const { readings } = extractReadingsFromHtml(html, "Test");
+    expect(readings).toContain("posty i modlitbami. Milost Boží byla s ním.");
+    expect(readings).not.toContain("Verše");
+  });
+
   it("returns empty readings when no sections found", () => {
     const html = "<html><body><p>No readings here</p></body></html>";
     const result = extractReadingsFromHtml(html, "Test");

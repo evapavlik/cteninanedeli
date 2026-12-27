@@ -1,7 +1,7 @@
 /**
- * Fallback HTML fetching and parsing for when Firecrawl is unavailable.
- * Used by warm-cache to scrape readings from ccsh.cz/cyklus.html as an
- * alternative to the Firecrawl-based scraping of cyklus.ccsh.cz.
+ * Direct HTML fetching and parsing of the readings, without Firecrawl.
+ * warm-cache uses the cyklus.ccsh.cz overview as its primary source and
+ * ccsh.cz/cyklus.html as the last resort.
  */
 
 /** Czech month names (genitive case as used in dates) → month number (1-12) */
@@ -61,6 +61,37 @@ export function stripHtmlTags(html: string): string {
     .replace(/&#\d+;/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/**
+ * Parse the cyklus.ccsh.cz overview to find the next Sunday (today included).
+ * It lists every form of the liturgical year with a full date, so weekday
+ * feasts (Christmas, New Year…) are skipped instead of hiding the Sunday —
+ * unlike ccsh.cz/cyklus.html, which only shows the nearest form.
+ *
+ * Entries look like (note the unquoted href):
+ *   <span …>Ne 03.01.2027 [53](B.10):</span> <a href=/index.php?… style=".."><span …>2.&nbsp;neděle po Vánocích</a></span>
+ */
+export function parseCyklusOverview(
+  html: string,
+  baseUrl: string,
+): { url: string; title: string; date: string } | null {
+  const now = new Date();
+  const toIso = (y: number, m: number, d: number) =>
+    `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const todayIso = toIso(now.getFullYear(), now.getMonth() + 1, now.getDate());
+
+  const entryRegex =
+    /Ne\s+(\d{1,2})\.(\d{1,2})\.(\d{4})[^<]*<\/span>\s*<a\s[^>]*?href=(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/g;
+
+  let closest: { url: string; title: string; date: string } | null = null;
+  for (const m of html.matchAll(entryRegex)) {
+    const date = toIso(Number(m[3]), Number(m[2]), Number(m[1]));
+    if (date < todayIso || (closest && date >= closest.date)) continue;
+    const href = (m[4] ?? m[5] ?? m[6]).replace(/&amp;/g, "&");
+    closest = { url: new URL(href, baseUrl).toString(), title: stripHtmlTags(m[7]), date };
+  }
+  return closest;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { stripHtmlTags, parseIndexFromHtml, extractReadingsFromHtml } from "./html-parser";
+import { stripHtmlTags, parseCyklusOverview, parseIndexFromHtml, extractReadingsFromHtml } from "./html-parser";
 
 // Helper: mock Date to a specific day for tests that depend on "today"
 function withMockedDate(fakeNow: Date, fn: () => void) {
@@ -188,6 +188,52 @@ describe("parseIndexFromHtml", () => {
       expect(result).not.toBeNull();
       expect(result!.url).toBe("https://www.ccsh.cz/cyklus/detail.php?id=5");
     });
+  });
+});
+
+describe("parseCyklusOverview", () => {
+  const BASE = "https://cyklus.ccsh.cz/index.php?option=com_content&view=article&id=275&bck=1";
+  // Markup copied from the live overview (unquoted href, swapped closing tags)
+  const entry = (date: string, id: number, title: string) =>
+    `<span style="font-family:monospace; font-size:10px;">${date} [52](B.1):</span> <a href=/index.php?option=com_content&view=article&id=${id}&lin=B style=".."><span style=";">${title}</a></span><br/>`;
+  const OVERVIEW = [
+    entry("Ne 20.12.2026", 98, "4.&nbsp;neděle adventní"),
+    entry("Čt 24.12.2026", 99, "Štědrý den"),
+    entry("Pá 25.12.2026", 101, "Hod Boží vánoční (Narození Páně)"),
+    entry("Ne 27.12.2026", 102, "1.&nbsp;neděle po Vánocích (Rodiny Páně)"),
+    entry("Pá 01.01.2027", 103, "Nový rok - Jména Ježíš (Obřezání Páně)"),
+    entry("Ne 03.01.2027", 104, "2.&nbsp;neděle po Vánocích"),
+  ].join("");
+
+  it("skips weekday feasts in Christmas week", () => {
+    withMockedDate(new Date(2026, 11, 21, 4), () => {
+      expect(parseCyklusOverview(OVERVIEW, BASE)).toEqual({
+        url: "https://cyklus.ccsh.cz/index.php?option=com_content&view=article&id=102&lin=B",
+        title: "1. neděle po Vánocích (Rodiny Páně)",
+        date: "2026-12-27",
+      });
+    });
+  });
+
+  it("skips New Year's Day and crosses the year boundary", () => {
+    withMockedDate(new Date(2026, 11, 28, 4), () => {
+      const result = parseCyklusOverview(OVERVIEW, BASE);
+      expect(result!.date).toBe("2027-01-03");
+      expect(result!.title).toBe("2. neděle po Vánocích");
+    });
+  });
+
+  it("keeps the current Sunday for the whole day", () => {
+    withMockedDate(new Date(2026, 11, 27, 22), () => {
+      expect(parseCyklusOverview(OVERVIEW, BASE)!.date).toBe("2026-12-27");
+    });
+  });
+
+  it("returns null when no Sunday is left or the markup is unknown", () => {
+    withMockedDate(new Date(2027, 0, 4), () => {
+      expect(parseCyklusOverview(OVERVIEW, BASE)).toBeNull();
+    });
+    expect(parseCyklusOverview("<p>Údržba</p>", BASE)).toBeNull();
   });
 });
 
